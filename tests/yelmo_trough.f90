@@ -40,6 +40,7 @@ program yelmo_trough
     real(wp) :: dx 
     real(wp) :: lx, ly, fc, dc, wc
     real(wp) :: x_cf 
+    real(wp) :: zb0, zb_slope, x_trough               ! TROUGH-F17 bed: elevation at the divide [m], slope [m/km], trough head [km]
     real(wp) :: Tsrf_const, smb_const, Qgeo_const  
 
     real(wp) :: s06_alpha, s06_H0, s06_W, s06_m
@@ -100,7 +101,13 @@ program yelmo_trough
     state_file = "None"
     thrm_init = "robin-cold"
     full_domain = .FALSE.
+    zb0      = -150.0_wp
+    zb_slope = 0.84_wp
+    x_trough = 0.0_wp
     if (trim(domain) .eq. "TROUGH-F17") then
+        call nml_read(path_par,"ctrl","zb0",      zb0)               ! [m] Bed elevation of the trough floor at the divide
+        call nml_read(path_par,"ctrl","zb_slope", zb_slope)          ! [m/km] Seaward slope of the bed
+        call nml_read(path_par,"ctrl","x_trough", x_trough)          ! [km] Trough head (0: trough from the divide)
         call nml_read(path_par,"ctrl","H0_init",  H0_init)           ! [m] Initial ice thickness of the slab
         call nml_read(path_par,"ctrl","H0_file",  H0_file)           ! Initial H_ice from file ("None": slab of H0_init)
         call nml_read(path_par,"ctrl","state_file",state_file)       ! Initial state from file ("None": not used)
@@ -310,7 +317,8 @@ program yelmo_trough
             ! Feldmann and Levermann (2017) domain 
 
             call trough_f17_topo_init(yelmo1%bnd%z_bed,H_init,z_srf_init, &
-                                    yelmo1%grd%G%x*1e-3,yelmo1%grd%G%y*1e-3,fc,dc,wc,x_cf,H0_init)
+                                    yelmo1%grd%G%x*1e-3,yelmo1%grd%G%y*1e-3,fc,dc,wc,x_cf,H0_init, &
+                                    zb0,zb_slope,x_trough)
 
             ! Optionally replace the slab by an initial thickness from file (same grid)
             if (trim(H0_file) .ne. "None") then
@@ -581,7 +589,11 @@ contains
 
     end subroutine front_slab_topo_init
 
-    subroutine trough_f17_topo_init(z_bed,H_ice,z_srf,xc,yc,fc,dc,wc,x_cf,H0)
+    subroutine trough_f17_topo_init(z_bed,H_ice,z_srf,xc,yc,fc,dc,wc,x_cf,H0,zb0,zb_slope,x_trough)
+        ! Feldmann and Levermann (2017) bed: zb0 - zb_slope*|x| (floored at zb_deep) plus side walls
+        ! of height dc at |y| > wc. With x_trough > 0, the trough ends at a head near |x| = x_trough:
+        ! inland of it the floor rises to the wall height over a width ~fc. zb0 = -150 m,
+        ! zb_slope = 0.84 m/km and x_trough = 0 give the original geometry.
 
         implicit none 
 
@@ -595,11 +607,15 @@ contains
         real(wp), intent(IN)  :: wc 
         real(wp), intent(IN)  :: x_cf 
         real(wp), intent(IN)  :: H0                     ! [m] Initial ice thickness of the slab
+        real(wp), intent(IN)  :: zb0                    ! [m] Bed elevation of the trough floor at the divide
+        real(wp), intent(IN)  :: zb_slope               ! [m/km] Seaward slope of the bed
+        real(wp), intent(IN)  :: x_trough               ! [km] Trough head (<= 0: trough from the divide)
 
         ! Local variables 
         integer :: i, j, nx, ny 
         real(wp) :: zb_x, zb_y 
         real(wp) :: e1, e2 
+        real(wp) :: f_tr                                ! [-] Trough depth fraction along x (1: full trough)
 
         real(wp), parameter :: zb_deep = -720.0_wp 
 
@@ -613,12 +629,20 @@ contains
         do i = 1, nx 
             
             ! x-direction 
-            zb_x = -150.0_wp - 0.84*abs(xc(i))
+            zb_x = zb0 - zb_slope*abs(xc(i))
+
+            ! Trough head: the trough deepens from 0 to dc around |x| = x_trough
+            if (x_trough .gt. 0.0_wp) then
+                f_tr = 1.0_wp / (1.0_wp + exp(-2.0_wp*(abs(xc(i))-x_trough)/fc))
+            else
+                f_tr = 1.0_wp
+            end if
 
             ! y-direction 
             e1 = -2.0*(yc(j)-wc)/fc 
             e2 =  2.0*(yc(j)+wc)/fc 
             zb_y = ( dc / (1.0+exp(e1)) ) + ( dc / (1.0+exp(e2)) ) 
+            zb_y = dc - (dc - zb_y)*f_tr
 
             ! Convolution 
             z_bed(i,j) = max(zb_x + zb_y, zb_deep)
