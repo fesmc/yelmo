@@ -29,6 +29,7 @@
     zb0          = -150.0               ! [m] Bed elevation of the trough floor at the divide (Feldmann and Levermann, 2017: -150)
     zb_slope     = 0.84                 ! [m/km] Seaward slope of the bed (Feldmann and Levermann, 2017: 0.84)
     x_trough     = 0.0                  ! [km] Trough head; inland the floor rises to the side-wall height (0: trough from the divide)
+    Tsrf_lapse   = 0.0                  ! [K/km] Surface temperature lapse rate above sea level (0: uniform Tsrf_const)
 
     ! Simulation parameters
     Tsrf_const   = -20.0                ! [degC]  Surface temperature 

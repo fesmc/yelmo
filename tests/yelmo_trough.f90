@@ -42,6 +42,7 @@ program yelmo_trough
     real(wp) :: x_cf 
     real(wp) :: zb0, zb_slope, x_trough               ! TROUGH-F17 bed: elevation at the divide [m], slope [m/km], trough head [km]
     real(wp) :: Tsrf_const, smb_const, Qgeo_const  
+    real(wp) :: Tsrf_lapse                          ! [K/km] Surface temperature lapse rate (TROUGH-F17)
 
     real(wp) :: s06_alpha, s06_H0, s06_W, s06_m
     real(wp) :: fs_H0, fs_dHdx, fs_zb               ! FRONT-SLAB: divide thickness, thickness gradient, bed elevation
@@ -104,10 +105,12 @@ program yelmo_trough
     zb0      = -150.0_wp
     zb_slope = 0.84_wp
     x_trough = 0.0_wp
+    Tsrf_lapse = 0.0_wp
     if (trim(domain) .eq. "TROUGH-F17") then
         call nml_read(path_par,"ctrl","zb0",      zb0)               ! [m] Bed elevation of the trough floor at the divide
         call nml_read(path_par,"ctrl","zb_slope", zb_slope)          ! [m/km] Seaward slope of the bed
         call nml_read(path_par,"ctrl","x_trough", x_trough)          ! [km] Trough head (0: trough from the divide)
+        call nml_read(path_par,"ctrl","Tsrf_lapse", Tsrf_lapse)      ! [K/km] T_srf = Tsrf_const - Tsrf_lapse*max(z_srf,0)
         call nml_read(path_par,"ctrl","H0_init",  H0_init)           ! [m] Initial ice thickness of the slab
         call nml_read(path_par,"ctrl","H0_file",  H0_file)           ! Initial H_ice from file ("None": slab of H0_init)
         call nml_read(path_par,"ctrl","state_file",state_file)       ! Initial state from file ("None": not used)
@@ -389,6 +392,9 @@ program yelmo_trough
         call LSFinit(yelmo1%tpo%now%lsf,yelmo1%tpo%now%H_ice,yelmo1%bnd%z_bed,yelmo1%bnd%z_sl,yelmo1%tpo%par%dx)
     end if
 
+    ! Surface temperature from the initial surface elevation (Tsrf_lapse = 0: uniform Tsrf_const)
+    yelmo1%bnd%T_srf = yelmo1%bnd%c%T0 + Tsrf_const - Tsrf_lapse*1e-3_wp*max(yelmo1%tpo%now%z_srf,0.0_wp)
+
     ! Initialize the yelmo state (dyn,therm,mat)
     if (trim(state_file) .ne. "None") then
         ! Ice temperature and till water of a state from file (with ytherm.method = "fixed"
@@ -439,6 +445,9 @@ if (.FALSE.) then
 
         end if 
 end if 
+
+        ! == Surface temperature from the current surface elevation ===========
+        yelmo1%bnd%T_srf = yelmo1%bnd%c%T0 + Tsrf_const - Tsrf_lapse*1e-3_wp*max(yelmo1%tpo%now%z_srf,0.0_wp)
 
         ! == Yelmo ice sheet ===================================================
         call yelmo_update(yelmo1,ts%time)
