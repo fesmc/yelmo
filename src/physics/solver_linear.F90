@@ -5,6 +5,7 @@ module solver_linear
 
     use ieee_arithmetic
     use yelmo_defs, only : sp, dp, wp, io_unit_err
+    use solver_krylov, only : krylov_opts, krylov_info, krylov_parse_opts, krylov_solve
 
     implicit none 
 
@@ -38,12 +39,19 @@ module solver_linear
     integer, parameter :: LGS_BREAKDOWN = 2
     integer, parameter :: LGS_MAXITER   = 4
 
+    ! Linear solver backend of this process (yelmo.lin_solver, set in yelmo_init):
+    ! "native" (solver_krylov: results independent of the OpenMP thread count)
+    ! or "lis" (LIS library)
+    character(len=8), save :: lgs_backend     = "native"
+    logical,          save :: lgs_backend_set = .FALSE.
+
     private 
 
     public :: linear_solver_class
     public :: LGS_SUCCESS, LGS_BREAKDOWN, LGS_MAXITER
     public :: linear_solver_status_str
     public :: linear_solver_init
+    public :: linear_solver_set_backend
     public :: linear_solver_matrix_solve
     public :: linear_solver_print_summary
 
@@ -146,13 +154,37 @@ contains
 
     end subroutine linear_solver_init
 
+    subroutine linear_solver_set_backend(backend)
+        ! Set the linear solver backend of this process: "native" or "lis".
+        ! All Yelmo domains of a process share it, so a second domain must ask
+        ! for the same one.
+
+        implicit none
+
+        character(len=*), intent(IN) :: backend
+
+        if (trim(backend) .ne. "native" .and. trim(backend) .ne. "lis") then
+            write(io_unit_err,*) "linear_solver_set_backend:: Error: lin_solver must be 'native' or 'lis': ", trim(backend)
+            stop "linear_solver_set_backend: unknown backend"
+        end if
+
+        if (lgs_backend_set .and. trim(backend) .ne. trim(lgs_backend)) then
+            write(io_unit_err,*) "linear_solver_set_backend:: Error: all Yelmo domains of a run must use "// &
+                                 "the same lin_solver: ", trim(lgs_backend), " vs ", trim(backend)
+            stop "linear_solver_set_backend: conflicting backends"
+        end if
+
+        lgs_backend     = trim(backend)
+        lgs_backend_set = .TRUE.
+
+    end subroutine linear_solver_set_backend
+
 ! ==== GENERAL INTERFACE TO MATRIX SOLVE ROUTINES =====
     
     subroutine linear_solver_matrix_solve(lgs,lis_settings)
-        ! Use LIS to solve matrix equation Ax=b. Take
-        ! predefined A, x and b arrays from the lgs object,
-        ! and pass them to lis-specific variables, solve
-        ! for new x and return to lgs object.
+        ! Solve Ax=b with the A, x (initial guess) and b of the lgs object,
+        ! return x to it. lis_settings is a LIS option string; the native
+        ! backend reads the same options (see solver_krylov).
 
         implicit none 
 
@@ -180,14 +212,48 @@ contains
         call linear_solver_matrix_solve_petsc(lgs,rtol=1e-6_wp,atol=1e-6_wp,maxits=1000)
 
 #else
-        
-        ! Solve matrix equation with LIS
-        call linear_solver_matrix_solve_lis(lgs,lis_settings)
+
+        select case(trim(lgs_backend))
+            case("native")
+                call linear_solver_matrix_solve_native(lgs,lis_settings)
+            case("lis")
+                call linear_solver_matrix_solve_lis(lgs,lis_settings)
+        end select
 #endif
 
         return
 
     end subroutine linear_solver_matrix_solve
+
+! ==== NATIVE SOLVER =====
+
+    subroutine linear_solver_matrix_solve_native(lgs,lis_settings)
+        ! Solve Ax=b with solver_krylov (same methods as LIS, summation order
+        ! independent of the OpenMP thread count)
+
+        implicit none
+
+        type(linear_solver_class), intent(INOUT) :: lgs
+        character(len=*), intent(IN) :: lis_settings        ! LIS-style solver settings
+
+        type(krylov_opts) :: opts
+        type(krylov_info) :: info
+        integer :: nmax
+
+        nmax = lgs%nmax
+
+        call krylov_parse_opts(opts,lis_settings)
+        call krylov_solve(info,lgs%x_value(1:nmax),lgs%a_ptr,lgs%a_index,lgs%a_value, &
+                                                        lgs%b_value(1:nmax),opts)
+
+        lgs%lin_iter    = info%iter
+        lgs%solver_time = real(info%time,wp)
+        lgs%status      = info%status
+        lgs%L2_rel_norm = info%resid
+
+        return
+
+    end subroutine linear_solver_matrix_solve_native
 
 ! ==== LIS SPECIFIC CODE =====
 
@@ -406,7 +472,8 @@ end if
         type(linear_solver_class), intent(IN) :: lgs 
         integer, intent(IN) :: io 
 
-        write(io,*) "solve_lis: [time (s), iter, L2_rel_norm, status] = ", lgs%solver_time, lgs%lin_iter, lgs%L2_rel_norm, lgs%status
+        write(io,*) "linear_solver ("//trim(lgs_backend)//"): [time (s), iter, L2_rel_norm, status] = ", &
+                                        lgs%solver_time, lgs%lin_iter, lgs%L2_rel_norm, lgs%status
 
         return
         

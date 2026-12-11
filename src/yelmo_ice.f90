@@ -28,6 +28,7 @@ module yelmo_ice
     use topography, only : remove_englacial_lakes
     use mass_conservation, only : calc_G_boundaries, apply_tendency
     use variable_io, only : load_var_io_table
+    use solver_linear, only : linear_solver_set_backend
     !$  use omp_lib
 
     implicit none 
@@ -782,6 +783,9 @@ contains
 
         ! Load the default yelmo parameters, then the domain specific parameters
         call yelmo_par_load(dom%par,filename,nml_group,domain,grid_name,restart)
+
+        ! Linear solver backend of the process (all domains must agree)
+        call linear_solver_set_backend(dom%par%lin_solver)
         
         ! Define physical constants
         call ybound_define_physical_constants(dom%bnd%c,dom%par%phys_const,domain,grid_name, &
@@ -1722,6 +1726,7 @@ contains
         call nml_read(filename,group,"log_timestep",  par%log_timestep,  defaults_file=def_file,defaults_group=def_yelmo)
         call nml_read(filename,group,"log_mb_check",  par%log_mb_check,  defaults_file=def_file,defaults_group=def_yelmo)
         call nml_read(filename,group,"disable_kill",  par%disable_kill,  defaults_file=def_file,defaults_group=def_yelmo)
+        call nml_read(filename,group,"lin_solver",    par%lin_solver,    defaults_file=def_file,defaults_group=def_yelmo)
         call nml_read(filename,group,"zeta_scale",    par%zeta_scale,    defaults_file=def_file,defaults_group=def_yelmo)
         call nml_read(filename,group,"zeta_exp",      par%zeta_exp,      defaults_file=def_file,defaults_group=def_yelmo)
         call nml_read(filename,group,"nz_aa",         par%nz_aa,         defaults_file=def_file,defaults_group=def_yelmo)
@@ -1793,6 +1798,7 @@ contains
 
         ! Enum-string validation
         call yelmo_check_enum(group,"zeta_scale",    par%zeta_scale,    "linear|exp|tanh|exp-inv")
+        call yelmo_check_enum(group,"lin_solver",    par%lin_solver,    "native|lis")
         call yelmo_check_enum(group,"pc_method",     par%pc_method,     "FE-SBE|AB-SAM|HEUN")
         call yelmo_check_enum(group,"pc_controller", par%pc_controller, "PI42|H312b|H312PID|H321PID|PID1")
         ! experiment: the values handled in yelmo_init (boundary treatment); "None" gives "zeros"
