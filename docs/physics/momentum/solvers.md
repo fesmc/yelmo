@@ -35,14 +35,27 @@ The two unknowns per cell ($\bar u$ at the right face and $\bar v$ at the
 top face) are interleaved into a single state vector
 $\mathbf x = [\,\bar u_{1}, \bar v_{1}, \bar u_{2}, \bar v_{2}, \dots\,]$,
 so the assembled linear system has dimension $2 N_\mathrm{cells}$. The
-matrix is stored in CSR format and solved with
-[LIS](http://www.ssisc.org/lis/) (Library of Iterative Solvers for
-Linear Systems); the iterative method and preconditioner are configured
-at runtime via `ydyn.ssa_lis_opt_energy` (default
-`-i cg -p jacobi -maxiter 200 -tol 1.0e-2 -initx_zeros false`) or
+matrix is stored in CSR format and solved iteratively; the method and
+preconditioner are configured at runtime with a
+[LIS](http://www.ssisc.org/lis/) option string in `ydyn.ssa_lis_opt_energy`
+(default `-i cg -p jacobi -maxiter 200 -tol 1.0e-2 -initx_zeros false`) or
 `ydyn.ssa_lis_opt_residual` (default
 `-i minres -p jacobi -maxiter 100 -tol 1.0e-2 -initx_zeros false`), depending on
 `ydyn.ssa_solver`.
+
+`yelmo.lin_solver` selects the solver library for all linear systems of a run
+(SSA/DIVA and the `impl-lis` thickness advection):
+
+- `"native"` (default): `solver_krylov`, Yelmo's own CG, MINRES and BiCGSTAB with
+  Jacobi or SSOR preconditioning. They follow the LIS 2.1 algorithms and read
+  the same options (`-i cg|minres|bicgstab`, `-p none|jacobi|ssor`, `-maxiter`,
+  `-tol`, `-initx_zeros`, `-ssor_omega`; any other option stops the run), but
+  sum in a fixed order: inner products over fixed chunks of 1024 rows, SSOR on
+  fixed blocks of 4096 rows. The results are therefore bit-identical for any
+  number of OpenMP threads (`tests/bench/check_threads.sh`).
+- `"lis"`: the LIS library. Its OpenMP build sums inner products per thread
+  and applies SSOR per thread block, so the solution changes with the thread
+  count, by up to the solver tolerance in each solve.
 
 Per-row solver masks (`ssa_mask_acx`, `ssa_mask_acy`, set by `set_ssa_masks`)
 classify each ac-node as one of the values below. The masks and the
