@@ -182,7 +182,7 @@
     frz_efold           = 3.0             ! [K] e-folding temperature of the sliding speed (at fixed basal stress, any friction law)
     frz_min             = 1e-3            ! [-] Minimum sliding-speed factor for frozen beds
     ssa_solver              = "energy"
-    ssa_lis_opt_residual    = "-i bicgsafe -p jacobi -maxiter 100 -tol 1.0e-4 -initx_zeros false"
+    ssa_lis_opt_residual    = "-i minres -p jacobi -maxiter 100 -tol 1.0e-4 -initx_zeros false"
     ssa_lis_opt_energy      = "-i cg -p jacobi -maxiter 200 -tol 1.0e-2 -initx_zeros false"
     ssa_lat_bc          = "all"
     ssa_vel_max         = 10000.0
