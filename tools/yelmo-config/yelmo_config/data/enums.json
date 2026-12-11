@@ -150,6 +150,15 @@
   },
   {
     "group": "yelmo",
+    "name": "lin_solver",
+    "allowed": [
+      "native",
+      "lis"
+    ],
+    "conditions": []
+  },
+  {
+    "group": "yelmo",
     "name": "pc_controller",
     "allowed": [
       "PI42",

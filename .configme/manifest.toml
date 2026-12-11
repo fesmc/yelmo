@@ -4,7 +4,7 @@
 package = "yelmo"
 deps = [
     "fesm-utils:stable",
-    "FastHydrology:stable",
+    "FastHydrology:dev",
     "elsa:stable",
     "tracer:stable",
 ]

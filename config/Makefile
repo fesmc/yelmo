@@ -173,6 +173,13 @@ variables : tests/test_variables.f90
 		@echo "    test_variables.x is ready."
 		@echo " "
 
+solver_krylov : yelmo-static tests/test_solver_krylov.f90
+		$(FC) $(DFLAGS) $(FFLAGS) $(INC_FESMUTILS) $(INC_LIS) -o $(bindir)/test_solver_krylov.x tests/test_solver_krylov.f90 \
+			-L${CURDIR}/libyelmo/include -lyelmo $(LFLAGS)
+		@echo " "
+		@echo "    test_solver_krylov.x is ready."
+		@echo " "
+
 ssa_energy : yelmo-static tests/test_ssa_energy.f90
 		$(FC) $(DFLAGS) $(FFLAGS) $(INC_FESMUTILS) $(INC_LIS) -o $(bindir)/test_ssa_energy.x tests/test_ssa_energy.f90 \
 			-L${CURDIR}/libyelmo/include -lyelmo $(LFLAGS)

@@ -1108,6 +1108,9 @@ module yelmo_defs
         ! Automatic kill step for unstable performance
         logical             :: disable_kill 
 
+        ! Linear solver backend: "native" (thread-count independent) or "lis"
+        character (len=8)   :: lin_solver
+
         ! Vertical dimension definition
         character (len=56)  :: zeta_scale 
         real(wp)            :: zeta_exp 

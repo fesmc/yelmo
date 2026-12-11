@@ -113,9 +113,10 @@ corresponding to its upwind neighbour — and a diagonal contribution
 when cell $(i,j)$ itself is the upwind donor. The assembled
 operator $A\,H^{n+1} = b$ therefore has at most five non-zeros per
 row (centre plus four neighbours), is stored in CSR form, and is solved
-each timestep by [LIS](http://www.ssisc.org/lis/) with BiCGSTAB and a
-Jacobi preconditioner (tolerance 1e-12, set in `solver_advection.f90`,
-not a parameter).
+each timestep with BiCGSTAB and a Jacobi preconditioner (tolerance 1e-12,
+set in `solver_advection.f90`, not a parameter), by Yelmo's native solver
+or [LIS](http://www.ssisc.org/lis/) as `yelmo.lin_solver` selects (see the
+[momentum solvers](../momentum/solvers.md)).
 
 The rows at the domain edge depend on the boundary type of the experiment
 (`yelmo.experiment`): zero thickness at the edge (default), zero normal
