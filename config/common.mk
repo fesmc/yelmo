@@ -11,6 +11,8 @@ FESMUTILSLIBDIR = ${FESMUTILSROOT}/include-serial
 INC_FESMUTILS = -I${FESMUTILSLIBDIR}
 LIB_FESMUTILS = -L${FESMUTILSLIBDIR} -lfesmutils
 
+# LIS: optional linear solver library (make lis=1, defines USE_LIS for
+# yelmo.lin_solver = "lis"). The default solvers are fesm-utils' fesm_linsolve.
 LISROOT = fesm-utils/lis/lis-serial
 INC_LIS = -I${LISROOT}/include
 LIB_LIS = -L${LISROOT}/lib/ -llis
@@ -75,12 +77,17 @@ ifeq ($(pic), 1)
     FFLAGS += -fPIC
 endif
 
-# Linear solvers to include: LIS is always required, PETSc is optional.
-INC_LINEAR = $(INC_LIS)
-LIB_LINEAR = $(LIB_LIS)
+# Optional linear solver libraries: LIS (lis=1) and PETSc (petsc=1).
+INC_LINEAR =
+LIB_LINEAR =
+ifeq ($(lis), 1)
+    INC_LINEAR += $(INC_LIS)
+    LIB_LINEAR += $(LIB_LIS)
+    FFLAGS     += -DUSE_LIS
+endif
 ifeq ($(petsc), 1)
-    INC_LINEAR = $(INC_LIS) $(INC_PETSC)
-    LIB_LINEAR = $(LIB_LIS) $(LIB_PETSC)
+    INC_LINEAR += $(INC_PETSC)
+    LIB_LINEAR += $(LIB_PETSC)
 endif
 
 # Extra link flags. -Wl,-zmuldefs works around duplicate symbols in the static

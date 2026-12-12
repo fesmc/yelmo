@@ -5,7 +5,7 @@ module solver_linear
 
     use ieee_arithmetic
     use yelmo_defs, only : sp, dp, wp, io_unit_err
-    use solver_krylov, only : krylov_opts, krylov_info, krylov_parse_opts, krylov_solve
+    use fesm_linsolve, only : linsolve_opts, linsolve_info, linsolve_opts_parse, linsolve_csr
 
     implicit none 
 
@@ -40,8 +40,8 @@ module solver_linear
     integer, parameter :: LGS_MAXITER   = 4
 
     ! Linear solver backend of this process (yelmo.lin_solver, set in yelmo_init):
-    ! "native" (solver_krylov: results independent of the OpenMP thread count)
-    ! or "lis" (LIS library)
+    ! "native" (fesm-utils fesm_linsolve: results independent of the OpenMP
+    ! thread count) or "lis" (LIS library, only in builds with lis=1, USE_LIS)
     character(len=8), save :: lgs_backend     = "native"
     logical,          save :: lgs_backend_set = .FALSE.
 
@@ -53,6 +53,7 @@ module solver_linear
     public :: linear_solver_init
     public :: linear_solver_set_backend
     public :: linear_solver_matrix_solve
+    public :: linear_solver_csr_solve
     public :: linear_solver_print_summary
 
 contains 
@@ -168,6 +169,14 @@ contains
             stop "linear_solver_set_backend: unknown backend"
         end if
 
+#ifndef USE_LIS
+        if (trim(backend) .eq. "lis") then
+            write(io_unit_err,*) "linear_solver_set_backend:: Error: lin_solver = 'lis', but Yelmo was "// &
+                                 "built without LIS (build with lis=1 to use it)."
+            stop "linear_solver_set_backend: LIS not available"
+        end if
+#endif
+
         if (lgs_backend_set .and. trim(backend) .ne. trim(lgs_backend)) then
             write(io_unit_err,*) "linear_solver_set_backend:: Error: all Yelmo domains of a run must use "// &
                                  "the same lin_solver: ", trim(lgs_backend), " vs ", trim(backend)
@@ -183,13 +192,16 @@ contains
     
     subroutine linear_solver_matrix_solve(lgs,lis_settings)
         ! Solve Ax=b with the A, x (initial guess) and b of the lgs object,
-        ! return x to it. lis_settings is a LIS option string; the native
-        ! backend reads the same options (see solver_krylov).
+        ! return x to it. lis_settings is a LIS option string, read by both
+        ! backends (see linear_solver_csr_solve).
 
         implicit none 
 
         type(linear_solver_class), intent(INOUT) :: lgs 
         character(len=*), intent(IN) :: lis_settings        ! LIS solver settings
+
+        type(linsolve_info) :: info
+        integer :: nmax
 
         if (all(lgs%b_value .eq. 0.0_dp)) then
             ! Homogeneous system Ax=0: the solution is x=0. Iterative solvers
@@ -213,257 +225,141 @@ contains
 
 #else
 
-        select case(trim(lgs_backend))
-            case("native")
-                call linear_solver_matrix_solve_native(lgs,lis_settings)
-            case("lis")
-                call linear_solver_matrix_solve_lis(lgs,lis_settings)
-        end select
+        nmax = lgs%nmax
+        call linear_solver_csr_solve(info,lgs%x_value(1:nmax),lgs%a_ptr(1:nmax+1),lgs%a_index, &
+                                     lgs%a_value,lgs%b_value(1:nmax),lis_settings)
+
+        lgs%lin_iter    = info%iter
+        lgs%solver_time = real(info%time,wp)
+        lgs%status      = info%status
+        lgs%L2_rel_norm = info%resid
 #endif
 
         return
 
     end subroutine linear_solver_matrix_solve
 
-! ==== NATIVE SOLVER =====
-
-    subroutine linear_solver_matrix_solve_native(lgs,lis_settings)
-        ! Solve Ax=b with solver_krylov (same methods as LIS, summation order
-        ! independent of the OpenMP thread count)
+    subroutine linear_solver_csr_solve(info,x,ptr,idx,val,b,lis_settings)
+        ! Solve Ax=b, A in CSR storage (1-based, n = size(b) rows), with the
+        ! backend of this process. x holds the initial guess (unless
+        ! -initx_zeros true) and the solution. lis_settings is a LIS option
+        ! string; the native backend (fesm_linsolve) reads the same options.
 
         implicit none
 
-        type(linear_solver_class), intent(INOUT) :: lgs
-        character(len=*), intent(IN) :: lis_settings        ! LIS-style solver settings
+        type(linsolve_info), intent(OUT)   :: info
+        real(dp),            intent(INOUT) :: x(:)
+        integer,             intent(IN)    :: ptr(:)
+        integer,             intent(IN)    :: idx(:)
+        real(dp),            intent(IN)    :: val(:)
+        real(dp),            intent(IN)    :: b(:)
+        character(len=*),    intent(IN)    :: lis_settings
 
-        type(krylov_opts) :: opts
-        type(krylov_info) :: info
-        integer :: nmax
+        type(linsolve_opts) :: opts
 
-        nmax = lgs%nmax
-
-        call krylov_parse_opts(opts,lis_settings)
-        call krylov_solve(info,lgs%x_value(1:nmax),lgs%a_ptr,lgs%a_index,lgs%a_value, &
-                                                        lgs%b_value(1:nmax),opts)
-
-        lgs%lin_iter    = info%iter
-        lgs%solver_time = real(info%time,wp)
-        lgs%status      = info%status
-        lgs%L2_rel_norm = info%resid
+        select case(trim(lgs_backend))
+            case("native")
+                call linsolve_opts_parse(opts,lis_settings)
+                call linsolve_csr(info,x,ptr,idx,val,b,opts)
+#ifdef USE_LIS
+            case("lis")
+                call csr_solve_lis(info,x,ptr,idx,val,b,lis_settings)
+#endif
+        end select
 
         return
 
-    end subroutine linear_solver_matrix_solve_native
+    end subroutine linear_solver_csr_solve
 
-! ==== LIS SPECIFIC CODE =====
+! ==== LIS SPECIFIC CODE (build with lis=1) =====
 
-    subroutine linear_solver_matrix_solve_lis(lgs,lis_settings)
-        ! Use LIS to solve matrix equation Ax=b. Take
-        ! predefined A, x and b arrays from the lgs object,
-        ! and pass them to lis-specific variables, solve
-        ! for new x and return to lgs object.
+#ifdef USE_LIS
+    subroutine csr_solve_lis(info,x,ptr,idx,val,b,lis_settings)
+        ! Solve Ax=b with LIS (1-based CSR as linear_solver_csr_solve)
 
         implicit none 
 
-        type(linear_solver_class), intent(INOUT) :: lgs 
-        character(len=*), intent(IN) :: lis_settings        ! LIS solver settings
+        type(linsolve_info), intent(OUT)   :: info
+        real(dp),            intent(INOUT) :: x(:)
+        integer,             intent(IN)    :: ptr(:)
+        integer,             intent(IN)    :: idx(:)
+        real(dp),            intent(IN)    :: val(:)
+        real(dp),            intent(IN)    :: b(:)
+        character(len=*),    intent(IN)    :: lis_settings
 
-        ! =========================================================
-        ! LIS-specific variables 
-
-        ! Include header for lis solver fortran interface
 #include "lisf.h"
-        
-        LIS_INTEGER :: ierr
-        LIS_INTEGER :: nr
-        LIS_INTEGER :: nc
-        LIS_INTEGER :: nmax
-        LIS_INTEGER :: lin_iter
-        LIS_INTEGER :: status
-        LIS_REAL    :: residual 
-        LIS_REAL    :: solver_time  
+
+        LIS_INTEGER :: ierr, n, nnz, iter, status
+        LIS_REAL    :: resid, time
         LIS_MATRIX  :: lgs_a
         LIS_VECTOR  :: lgs_b, lgs_x
         LIS_SOLVER  :: solver
+        LIS_INTEGER, allocatable :: a_ptr(:), a_index(:)
+        LIS_SCALAR,  allocatable :: a_value(:)
 
-        LIS_INTEGER :: lgs_a_index_now
-        LIS_SCALAR  :: lgs_a_value_now
-        LIS_SCALAR  :: lgs_b_value_now
-        LIS_SCALAR  :: lgs_x_value_now
-        LIS_SCALAR, allocatable :: lgs_x_value_out(:)
+        n   = size(b)
+        nnz = ptr(n+1)-1
 
-        ! =========================================================
-        
-        !ajr: new method
-        integer :: i, k
-        LIS_INTEGER :: nnz
-        LIS_INTEGER, allocatable :: a_ptr(:)
-        LIS_INTEGER, allocatable :: a_index(:)
-        LIS_REAL,    allocatable :: a_value(:)
-        LIS_REAL,    allocatable :: b_value(:)
-        LIS_REAL,    allocatable :: x_value(:)
-        !ajr: new method
+        ! 0-based copies; LIS takes them over (freed by lis_matrix_destroy)
+        allocate(a_ptr(n+1), a_index(nnz), a_value(nnz))
+        a_ptr   = ptr(1:n+1) - 1
+        a_index = idx(1:nnz) - 1
+        a_value = val(1:nnz)
 
-        ! Store nmax in local LIS-specific variable
-        nmax = lgs%nmax
-
-        !-------- Settings for Lis --------
-               
-        call lis_initialize(ierr)           ! Important for parallel computing environments   
+        call lis_initialize(ierr)           ! Important for parallel computing environments
         call CHKERR(ierr)
 
         call lis_matrix_create(LIS_COMM_WORLD, lgs_a, ierr)
         call CHKERR(ierr)
-        call lis_vector_create(LIS_COMM_WORLD, lgs_b, ierr)
-        call lis_vector_create(LIS_COMM_WORLD, lgs_x, ierr)
-
-        call lis_matrix_set_size(lgs_a, 0, nmax, ierr)
+        call lis_matrix_set_size(lgs_a, 0, n, ierr)
         call CHKERR(ierr)
-        call lis_vector_set_size(lgs_b, 0, nmax, ierr)
-        call lis_vector_set_size(lgs_x, 0, nmax, ierr)
-
-        ! === Storage order: compressed sparse row (CSR) ===
-if (.FALSE.) then
-        ! Original method - assemble matrices value by value
-        ! This is slower because there are many calls to lis_matrix_set_value!
-
-        do nr = 1, nmax
-
-            do nc = lgs%a_ptr(nr), lgs%a_ptr(nr+1)-1
-
-                ! Use temporary values with LIS data types for use with lis routines
-                lgs_a_index_now = lgs%a_index(nc)
-                lgs_a_value_now = lgs%a_value(nc)
-                
-                call lis_matrix_set_value(LIS_INS_VALUE, nr, lgs_a_index_now, &
-                                                        lgs_a_value_now, lgs_a, ierr)
-            end do
-
-            ! Use temporary values with LIS data types for use with lis routines
-            lgs_b_value_now = lgs%b_value(nr)
-            lgs_x_value_now = lgs%x_value(nr) 
-
-            call lis_vector_set_value(LIS_INS_VALUE, nr, lgs_b_value_now, lgs_b, ierr)
-            call lis_vector_set_value(LIS_INS_VALUE, nr, lgs_x_value_now, lgs_x, ierr)
-
-        end do
-
-        call lis_matrix_set_type(lgs_a, LIS_MATRIX_CSR, ierr)
-        call lis_matrix_assemble(lgs_a, ierr)
-        call CHKERR(ierr)
-
-else
-        ! New method - assemble matrices directly using LIS
-        ! This method is faster because all values are passed to LIS, less overhead, parallelization possible
-
-        ! Number of stored entries (the arrays may be allocated larger)
-        nnz = lgs%a_ptr(nmax+1)-1
-
-        ! allocate arrays of LIS types
-        allocate(a_ptr(1:nmax+1))
-        allocate(a_index(1:nnz))
-        allocate(a_value(1:nnz))
-        allocate(b_value(1:nmax))
-        allocate(x_value(1:nmax))
-
-        !$omp parallel private(k)
-
-        ! Store vector information
-        !$omp do
-        do k = 1, nmax
-            b_value(k) = lgs%b_value(k)
-            x_value(k) = lgs%x_value(k)
-        end do
-        !$omp end do nowait
-
-        ! Store matrix row pointers
-        !$omp do
-        do k = 1, nmax+1
-            a_ptr(k) = lgs%a_ptr(k)-1
-        end do
-        !$omp end do nowait
-
-        ! Store column indices and values
-        !$omp do
-        do k = 1, nnz
-            a_index(k) = lgs%a_index(k)-1
-            a_value(k) = lgs%a_value(k)
-        end do
-        !$omp end do
-
-        !$omp end parallel
-
-        ! Assemble matrix in LIS
         call lis_matrix_set_csr(nnz, a_ptr, a_index, a_value, lgs_a, ierr)
         call CHKERR(ierr)
         call lis_matrix_assemble(lgs_a, ierr)
         call CHKERR(ierr)
 
-        ! Define vectors in LIS (whole vector at once)
-        call lis_vector_scatter(b_value, lgs_b, ierr)
+        call lis_vector_create(LIS_COMM_WORLD, lgs_b, ierr)
+        call lis_vector_create(LIS_COMM_WORLD, lgs_x, ierr)
+        call lis_vector_set_size(lgs_b, 0, n, ierr)
+        call lis_vector_set_size(lgs_x, 0, n, ierr)
+        call lis_vector_scatter(b(1:n), lgs_b, ierr)
         call CHKERR(ierr)
-        call lis_vector_scatter(x_value, lgs_x, ierr)
+        call lis_vector_scatter(x(1:n), lgs_x, ierr)
         call CHKERR(ierr)
-end if
-
-        !-------- Solution of the system of linear equations with Lis --------
 
         call lis_solver_create(solver, ierr)
         call CHKERR(ierr)
-
-        ! ch_solver_set_option = '-i bicgsafe -p jacobi '// &
-        !                         '-maxiter 100 -tol 1.0e-4 -initx_zeros false'
         call lis_solver_set_option(trim(lis_settings), solver, ierr)
         call CHKERR(ierr)
-
         call lis_solve(lgs_a, lgs_b, lgs_x, solver, ierr)
         call CHKERR(ierr)
 
-        ! Get solver solution information
-        call lis_solver_get_iter(solver, lin_iter, ierr)
-        call lis_solver_get_time(solver,solver_time,ierr)
-        call lis_solver_get_status(solver,status,ierr)
-        
-        ! Obtain the relative L2_norm == ||b-Ax|| / ||b||
-        call lis_solver_get_residualnorm(solver,residual,ierr)
+        call lis_solver_get_iter(solver, iter, ierr)
+        call lis_solver_get_time(solver, time, ierr)
+        call lis_solver_get_status(solver, status, ierr)
+        call lis_solver_get_residualnorm(solver, resid, ierr)
+        info%iter   = iter
+        info%time   = time
+        info%status = status
+        info%resid  = resid
 
-        ! Store in lgs object too
-        lgs%lin_iter    = lin_iter
-        lgs%solver_time = solver_time
-        lgs%status      = status
-        lgs%L2_rel_norm = residual
-
-        ! Print a summary
-        !write(*,*) "solve_lis: [time (s), iter, L2_rel_norm] = ", solver_time, lin_iter, residual
-
-        ! Gather x values in local array of lis-type
-        allocate(lgs_x_value_out(nmax))
-        call lis_vector_gather(lgs_x, lgs_x_value_out, ierr)
+        call lis_vector_gather(lgs_x, x(1:n), ierr)
         call CHKERR(ierr)
-        
-        ! Save to lgs object
-        !$omp parallel do private(k)
-        do k = 1, nmax
-            lgs%x_value(k) = lgs_x_value_out(k)
-        end do
-        !$omp end parallel do
-        
-        ! Destroy all lis variables
+
         call lis_matrix_destroy(lgs_a, ierr)
         call CHKERR(ierr)
-
         call lis_vector_destroy(lgs_b, ierr)
         call lis_vector_destroy(lgs_x, ierr)
         call lis_solver_destroy(solver, ierr)
         call CHKERR(ierr)
 
-        ! Finalize lis.
-        call lis_finalize(ierr)           ! Important for parallel computing environments
+        call lis_finalize(ierr)             ! Important for parallel computing environments
         call CHKERR(ierr)
 
         return
 
-    end subroutine linear_solver_matrix_solve_lis
+    end subroutine csr_solve_lis
+#endif
 
     subroutine linear_solver_print_summary(lgs,io)
 
