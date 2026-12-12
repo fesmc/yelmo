@@ -111,8 +111,10 @@ The Yelmo stack depends on:
 
 - [NetCDF](https://www.unidata.ucar.edu/software/netcdf/docs/getting_and_building_netcdf.html)
   (preferably version 4.0 or higher), with the Fortran interface;
-- [LIS](http://www.ssisc.org/lis/) (Library of Iterative Solvers for Linear
-  Systems), FFTW and SHTns, built inside `fesm-utils`;
+- FFTW and SHTns, built inside `fesm-utils`; optionally
+  [LIS](http://www.ssisc.org/lis/) (Library of Iterative Solvers for Linear
+  Systems), also built there, for `yelmo.lin_solver = "lis"` (build Yelmo with
+  `make ... lis=1`). The default linear solvers are fesm-utils' `fesm_linsolve`;
 - the Fortran packages [fesm-utils](https://github.com/fesmc/fesm-utils),
   [FastHydrology](https://github.com/fesmc/FastHydrology),
   [elsa](https://github.com/fesmc/elsa) and [tracer](https://github.com/fesmc/tracer);
@@ -195,7 +197,7 @@ LIB_YELMO = -L${YELMOROOT}/libyelmo/include -lyelmo
 ```
 
 The program must also link the libraries of the dependencies (elsa, tracer,
-FastHydrology, fesm-utils, LIS, FFTW and netCDF); see `LFLAGS` in the
+FastHydrology, fesm-utils, FFTW, netCDF, and LIS with `lis=1`); see `LFLAGS` in the
 generated `Makefile`.
 
 Alternatively, several test programs exist in the folder `tests/` to run Yelmo

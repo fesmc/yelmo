@@ -5,14 +5,18 @@
 ### Added
 
 - **Linear solvers independent of the thread count**: `yelmo.lin_solver = "native"` (new default) solves the
-  SSA/DIVA and `impl-lis` advection systems with fesm-utils' `solver_krylov` (CG, MINRES, BiCG, BiCGSTAB and
+  SSA/DIVA and `impl-lis`/`impl-sico-lis` advection systems with fesm-utils' `fesm_linsolve` (CG, MINRES, BiCG, BiCGSTAB and
   BiCGSafe with Jacobi, SSOR or ILU(0) preconditioning). They follow the LIS 2.1 algorithms and read the same
   option strings, but sum in a fixed order (inner products over fixed chunks of rows, SSOR and ILU on fixed row
   blocks), so a run gives bit-identical results on any number of OpenMP threads. LIS (`"lis"`) sums per thread
   and preconditions per thread block, so its solutions changed with the thread count, by up to the solver
   tolerance in each solve; with the usual tolerances (1e-3 to 1e-2) margins could then evolve differently. All
-  domains of a process use the same backend. `ytopo.solver = "impl-sico-lis"` still calls LIS directly. Needs
-  fesm-utils with `solver_krylov` (unit tests there: `make check-solver-krylov`); `tests/bench/check_threads.sh`.
+  domains of a process use the same backend. Needs fesm-utils with `fesm_linsolve` (unit tests there:
+  `make check-linsolve`); `tests/bench/check_threads.sh`.
+- **LIS optional** (build switch `lis=1`, defines `USE_LIS`): without it Yelmo neither includes nor links LIS, and
+  `yelmo.lin_solver = "lis"` stops at initialisation. `ytopo.solver = "impl-sico-lis"` now solves through
+  `solver_linear` (new `linear_solver_csr_solve`, any 1-based CSR system with the process's backend) instead of
+  calling LIS itself; the LIS code is in one place (`solver_linear`).
 
 ### Changed
 

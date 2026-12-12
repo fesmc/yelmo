@@ -31,8 +31,10 @@ $$
 The scheme is selected with `ytopo.solver`. The two recommended schemes,
 `"impl-lis"` (default) and `"expl-upwind"`, differ only in **how** the upwind
 fluxes are evaluated in time. The other options are `"expl"`, `"impl-upwind"`,
-`"expl-sico"`, `"impl-sico"`, `"impl-sico-lis"`, `"expl-new"` and `"none"` (no
-advection). All schemes are first order in space. The fluxes are
+`"expl-sico"`, `"impl-sico"` (SOR), `"impl-sico-lis"` (BiCG with ILU(0), with
+the `yelmo.lin_solver` backend), `"expl-new"` and `"none"` (no advection). The
+`-lis` in the names is historical: the systems are solved by the backend
+`yelmo.lin_solver` selects. All schemes are first order in space. The fluxes are
 conservative (the flux leaving cell $(i,j)$ across a face is the same flux
 entering its neighbour), so the advection does not create or destroy mass,
 apart from the flux through the domain edge and, in the explicit schemes, the
@@ -83,7 +85,7 @@ is respected. The adaptive time step is limited by this condition with the
 Courant number `yelmo.pc_cfl_max` (default 0.5; `yelmo.cfl_max` for
 `dt_method = 1`), see [Time stepping](../timestepping.md).
 
-## `impl-lis` — implicit upwind via LIS
+## `impl-lis` — implicit upwind, Krylov solver
 
 Selected by `ytopo.solver = "impl-lis"`. The implementation is
 `linear_solver_matrix_advection_csr_2D` in `solver_advection.f90`.
