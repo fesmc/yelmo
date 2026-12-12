@@ -25,7 +25,13 @@ run() {  # run <dir> <nthreads> <params...>
     d=$1; n=$2; shift 2
     rm -rf "$d"
     OMP_NUM_THREADS=$n runme -r -e $EXE --omp "$n" -n $PAR -o "$d" -p "${COMMON[@]}" "$@" > /dev/null 2>&1
-    while pgrep -f "$(basename $EXE)" > /dev/null; do sleep 1; done
+    # runme starts the run in the background: wait for the end-of-run summary
+    # ("Speed = ..."), printed after the restart is written (at most 15 min)
+    for _ in $(seq 900); do
+        grep -q "^Speed" "$d/out.out" 2>/dev/null && return 0
+        sleep 1
+    done
+    echo "FAIL: run in $d did not finish (see $d/out.out)"; exit 1
 }
 
 run "$OUT/omp1"     1

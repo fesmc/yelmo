@@ -5,19 +5,19 @@
 ### Added
 
 - **Linear solvers independent of the thread count**: `yelmo.lin_solver = "native"` (new default) solves the
-  SSA/DIVA and `impl-lis` advection systems with `solver_krylov`, Yelmo's own CG, MINRES and BiCGSTAB with Jacobi
-  or SSOR preconditioning. They follow the LIS 2.1 algorithms and read the same option strings, but sum in a fixed
-  order (inner products over fixed chunks of rows, SSOR on fixed row blocks), so a run gives bit-identical results
-  on any number of OpenMP threads. LIS (`"lis"`) sums per thread and applies SSOR per thread block, so its
-  solutions changed with the thread count, by up to the solver tolerance in each solve; with the usual tolerances
-  (1e-3 to 1e-2) margins could then evolve differently. All domains of a process use the same backend.
-  `ytopo.solver = "impl-sico-lis"` still calls LIS directly. Tests: `make solver_krylov`
-  (`tests/test_solver_krylov.f90`), `tests/bench/check_threads.sh`.
+  SSA/DIVA and `impl-lis` advection systems with fesm-utils' `solver_krylov` (CG, MINRES, BiCG, BiCGSTAB and
+  BiCGSafe with Jacobi, SSOR or ILU(0) preconditioning). They follow the LIS 2.1 algorithms and read the same
+  option strings, but sum in a fixed order (inner products over fixed chunks of rows, SSOR and ILU on fixed row
+  blocks), so a run gives bit-identical results on any number of OpenMP threads. LIS (`"lis"`) sums per thread
+  and preconditions per thread block, so its solutions changed with the thread count, by up to the solver
+  tolerance in each solve; with the usual tolerances (1e-3 to 1e-2) margins could then evolve differently. All
+  domains of a process use the same backend. `ytopo.solver = "impl-sico-lis"` still calls LIS directly. Needs
+  fesm-utils with `solver_krylov` (unit tests there: `make check-solver-krylov`); `tests/bench/check_threads.sh`.
 
 ### Changed
 
-- Benchmark par files: `ssa_lis_opt_residual` `-i bicgsafe` -> `-i minres` (the native solvers have no BiCGSafe;
-  these benchmarks use `ssa_solver = "energy"`, so their results do not change).
+- Benchmark par files: `ssa_lis_opt_residual` `-i bicgsafe` -> `-i minres`, as in the other par files (these
+  benchmarks use `ssa_solver = "energy"`, so their results do not change).
 
 ## v2.4.2 (2026-11-18)
 
