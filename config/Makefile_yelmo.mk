@@ -88,7 +88,7 @@ $(objdir)/solver_advection.o: $(srcdir)/physics/solver_advection.f90 $(objdir)/y
 
 $(objdir)/solver_advection_sico.o : $(srcdir)/physics/solver_advection_sico.F90 $(objdir)/yelmo_defs.o \
 										$(objdir)/solver_linear.o
-	$(FC) $(DFLAGS) $(FFLAGS) $(INC_LINEAR) -c -o $@ $<
+	$(FC) $(DFLAGS) $(FFLAGS) $(INC_LINEAR) $(INC_FESMUTILS) -c -o $@ $<
 
 $(objdir)/topography.o: $(srcdir)/physics/topography.f90 $(objdir)/yelmo_defs.o $(objdir)/yelmo_tools.o
 	$(FC) $(DFLAGS) $(FFLAGS) $(INC_FESMUTILS) -c -o $@ $<

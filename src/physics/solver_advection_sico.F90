@@ -3,6 +3,7 @@ module solver_advection_sico
     use yelmo_defs, only : sp, dp, wp, io_unit_err 
     use yelmo_tools, only : boundary_code, get_neighbor_indices_bc_codes
     use solver_linear
+    use fesm_linsolve, only : linsolve_info
 
     implicit none 
     
@@ -131,7 +132,7 @@ contains
 
     ! ==== SICOPOLIS5-dev over-implicit solver =====
     
-    subroutine calc_adv2D_impl_sico(uu,ux,uy,F,dx,dy,dt,use_lis)
+    subroutine calc_adv2D_impl_sico(uu,ux,uy,F,dx,dy,dt,use_lgs)
         !------------------------------------------------------------------------------
         ! Over-implicit solver for the general ice thickness equation.
         !------------------------------------------------------------------------------
@@ -145,7 +146,7 @@ contains
         real(wp), intent(IN)      :: dx       ! [m] Horizontal step x-direction
         real(wp), intent(IN)      :: dy       ! [m] Horizontal step y-direction 
         real(wp), intent(IN)      :: dt       ! [a] Time step 
-        logical,  intent(IN)      :: use_lis  ! use_lis or sor? 
+        logical,  intent(IN)      :: use_lgs  ! Linear solver (yelmo.lin_solver backend) or internal SOR
 
         ! Local variables  
         integer :: i, j, nx, ny 
@@ -161,20 +162,14 @@ contains
         real(wp), parameter    :: OMEGA_SOR  = 1.0  ! Relaxation parameter for the iterative SOR solver (0 < OMEGA_SOR < 2)
         real(wp), parameter    :: EPS_SOR    = 1e-3 ! [m] Error tolerance
 
-! Include header for lis solver fortran interface
-#include "lisf.h"
-        
-        LIS_INTEGER              :: ierr
-        LIS_INTEGER              :: iter
-        LIS_INTEGER              :: nc, nr
-        LIS_INTEGER              :: nmax, n_sprs
-        LIS_INTEGER, allocatable :: lgs_a_ptr(:), lgs_a_index(:)
-        LIS_INTEGER, allocatable :: lgs_a_diag_index(:)
-        LIS_MATRIX               :: lgs_a
-        LIS_VECTOR               :: lgs_b, lgs_x
-        LIS_SCALAR,  allocatable :: lgs_a_value(:), lgs_b_value(:), lgs_x_value(:)
-        LIS_SOLVER               :: solver
-        character(len=256)       :: ch_solver_set_option
+        integer                  :: ierr
+        integer                  :: iter
+        integer                  :: nc, nr
+        integer                  :: nmax, n_sprs
+        integer,  allocatable    :: lgs_a_ptr(:), lgs_a_index(:)
+        integer,  allocatable    :: lgs_a_diag_index(:)
+        real(dp), allocatable    :: lgs_a_value(:), lgs_b_value(:), lgs_x_value(:)
+        type(linsolve_info)      :: info
 
         nx = size(uu,1)
         ny = size(uu,2)
@@ -358,58 +353,13 @@ contains
 
         !-------- Solution of the system of linear equations --------
 
-        if (use_lis) then 
+        if (use_lgs) then 
 
-            !  ------ Settings for Lis
-                    
-            call lis_initialize(ierr)           ! Important for parallel computing environments
-
-            call lis_matrix_create(LIS_COMM_WORLD, lgs_a, ierr)
-            call lis_vector_create(LIS_COMM_WORLD, lgs_b, ierr)
-            call lis_vector_create(LIS_COMM_WORLD, lgs_x, ierr)
-
-            call lis_matrix_set_size(lgs_a, 0, nmax, ierr)
-            call lis_vector_set_size(lgs_b, 0, nmax, ierr)
-            call lis_vector_set_size(lgs_x, 0, nmax, ierr)
-
-            do nr=1, nmax
-
-                do nc=lgs_a_ptr(nr), lgs_a_ptr(nr+1)-1
-                    call lis_matrix_set_value(LIS_INS_VALUE, nr, lgs_a_index(nc), &
-                                                        lgs_a_value(nc), lgs_a, ierr)
-                end do
-
-                call lis_vector_set_value(LIS_INS_VALUE, nr, lgs_b_value(nr), lgs_b, ierr)
-                call lis_vector_set_value(LIS_INS_VALUE, nr, lgs_x_value(nr), lgs_x, ierr)
-
-            end do
-
-            call lis_matrix_set_type(lgs_a, LIS_MATRIX_CSR, ierr)
-            call lis_matrix_assemble(lgs_a, ierr)
-
-            !  ------ Solution with Lis
-
-            call lis_solver_create(solver, ierr)
-
-            ch_solver_set_option = '-i bicg -p ilu -maxiter 1000 -tol 1.0e-12 -initx_zeros false'
-
-            call lis_solver_set_option(trim(ch_solver_set_option), solver, ierr)
-            call CHKERR(ierr)
-
-            call lis_solve(lgs_a, lgs_b, lgs_x, solver, ierr)
-            call CHKERR(ierr)
-
-            call lis_solver_get_iter(solver, iter, ierr)
-            !write(6,'(10x,a,i0,5x,i2)') 'calc_adv2D_impl_sico [lis]: iter = ', iter, ierr
-
-            lgs_x_value = 0.0
-            call lis_vector_gather(lgs_x, lgs_x_value, ierr)
-            call lis_matrix_destroy(lgs_a, ierr)
-            call lis_vector_destroy(lgs_b, ierr)
-            call lis_vector_destroy(lgs_x, ierr)
-            call lis_solver_destroy(solver, ierr)
-                   
-            call lis_finalize(ierr)     ! Important for parallel computing environments 
+            ! BiCG with ILU(0), as SICOPOLIS
+            call linear_solver_csr_solve(info,lgs_x_value,lgs_a_ptr,lgs_a_index(1:nnz),lgs_a_value(1:nnz), &
+                            lgs_b_value,"-i bicg -p ilu -maxiter 1000 -tol 1.0e-12 -initx_zeros false")
+            iter = info%iter
+            !write(6,'(10x,a,i0,5x,i2)') 'calc_adv2D_impl_sico [lgs]: iter = ', iter, info%status
 
         else 
             ! Use internal SOR solver 

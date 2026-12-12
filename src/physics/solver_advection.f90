@@ -96,11 +96,11 @@ contains
 
             case("impl-sico")
 
-                call calc_adv2D_impl_sico(var_now,ux_now,uy_now,var_dot,dx,dy,dt,use_lis=.FALSE.)
+                call calc_adv2D_impl_sico(var_now,ux_now,uy_now,var_dot,dx,dy,dt,use_lgs=.FALSE.)
 
             case("impl-sico-lis")
 
-                call calc_adv2D_impl_sico(var_now,ux_now,uy_now,var_dot,dx,dy,dt,use_lis=.TRUE.)
+                call calc_adv2D_impl_sico(var_now,ux_now,uy_now,var_dot,dx,dy,dt,use_lgs=.TRUE.)
 
             case("impl-lis")
 

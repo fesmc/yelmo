@@ -59,7 +59,7 @@ The [continuity equation](mass_conservation/index.md) evolves the ice
 thickness $H$ in time given the depth-averaged velocity from the momentum
 balance and the mass-balance terms (surface, basal, frontal, calving). Yelmo
 offers several discretisations of the advection; the two recommended
-choices, an implicit upwind scheme solved with LIS (`ytopo.solver = "impl-lis"`,
+choices, an implicit upwind scheme solved with a Krylov solver (`ytopo.solver = "impl-lis"`,
 default) and an explicit donor-cell upwind scheme (`"expl-upwind"`), are
 documented in [Numerical solution](mass_conservation/solvers.md).
 

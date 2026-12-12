@@ -31,8 +31,8 @@ exact.
 
 Some solvers work internally in double precision:
 
-- Lis (`src/physics/solver_linear.F90`) solves in double precision; the matrix
-  is assembled in `wp` and converted.
+- The linear solvers (`src/physics/solver_linear.F90`: fesm_linsolve, or LIS)
+  solve in double precision; the matrix is assembled in `wp` and converted.
 - FastHydrology's K24 transport copies its `wp` inputs to `dp`, solves, and
   converts the result back (`hydro_update`, `TRANSPORT_K24` branch).
 
