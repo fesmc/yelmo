@@ -46,15 +46,16 @@ preconditioner are configured at runtime with a
 `yelmo.lin_solver` selects the solver library for all linear systems of a run
 (SSA/DIVA and the `impl-lis` thickness advection):
 
-- `"native"` (default): `solver_krylov`, Yelmo's own CG, MINRES and BiCGSTAB with
-  Jacobi or SSOR preconditioning. They follow the LIS 2.1 algorithms and read
-  the same options (`-i cg|minres|bicgstab`, `-p none|jacobi|ssor`, `-maxiter`,
-  `-tol`, `-initx_zeros`, `-ssor_omega`; any other option stops the run), but
-  sum in a fixed order: inner products over fixed chunks of 1024 rows, SSOR on
-  fixed blocks of 4096 rows. The results are therefore bit-identical for any
-  number of OpenMP threads (`tests/bench/check_threads.sh`).
+- `"native"` (default): `solver_krylov` from fesm-utils, with CG, MINRES, BiCG,
+  BiCGSTAB and BiCGSafe and Jacobi, SSOR or ILU(0) preconditioning. They follow
+  the LIS 2.1 algorithms and read the same options
+  (`-i cg|minres|bicg|bicgstab|bicgsafe`, `-p none|jacobi|ssor|ilu`, `-maxiter`,
+  `-tol`, `-initx_zeros`, `-ssor_omega`, `-ilu_fill 0`; any other option stops
+  the run), but sum in a fixed order: inner products over fixed chunks of 1024
+  rows, SSOR and ILU(0) on fixed blocks of 4096 rows. The results are therefore
+  bit-identical for any number of OpenMP threads (`tests/bench/check_threads.sh`).
 - `"lis"`: the LIS library. Its OpenMP build sums inner products per thread
-  and applies SSOR per thread block, so the solution changes with the thread
+  and preconditions per thread block, so the solution changes with the thread
   count, by up to the solver tolerance in each solve.
 
 Per-row solver masks (`ssa_mask_acx`, `ssa_mask_acy`, set by `set_ssa_masks`)

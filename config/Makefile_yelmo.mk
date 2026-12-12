@@ -75,11 +75,8 @@ $(objdir)/solver_ssa_ac_energy.o: $(srcdir)/physics/solver_ssa_ac_energy.f90 $(o
 	$(FC) $(DFLAGS) $(FFLAGS) $(INC_LINEAR) $(INC_FESMUTILS) -c -o $@ $<
 
 $(objdir)/solver_linear.o: $(srcdir)/physics/solver_linear.F90 $(objdir)/yelmo_defs.o \
-							$(objdir)/yelmo_tools.o $(objdir)/solver_krylov.o
+							$(objdir)/yelmo_tools.o
 	$(FC) $(DFLAGS) $(FFLAGS) $(INC_LINEAR) $(INC_FESMUTILS) -c -o $@ $<
-
-$(objdir)/solver_krylov.o: $(srcdir)/physics/solver_krylov.f90
-	$(FC) $(DFLAGS) $(FFLAGS) -c -o $@ $<
 
 $(objdir)/solver_tridiagonal.o: $(srcdir)/physics/solver_tridiagonal.f90 $(objdir)/yelmo_defs.o
 	$(FC) $(DFLAGS) $(FFLAGS) -c -o $@ $<
@@ -245,7 +242,6 @@ yelmo_physics =  	   $(objdir)/basal_dragging.o \
 					   $(objdir)/solver_ssa_ac.o \
 					   $(objdir)/solver_ssa_ac_energy.o \
 					   $(objdir)/solver_linear.o \
-					   $(objdir)/solver_krylov.o \
 					   $(objdir)/solver_tridiagonal.o \
 					   $(objdir)/solver_advection.o \
 					   $(objdir)/solver_advection_sico.o \
