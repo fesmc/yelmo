@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.5 (2026-12-13)
+
 ### Added
 
 - **Linear solvers independent of the thread count**: `yelmo.lin_solver = "native"` (new default) solves the
